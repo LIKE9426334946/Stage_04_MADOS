@@ -1,6 +1,6 @@
 # MADOS 独立 PyTorch 语义分割实验框架
 
-使用 MADOS 官方原始 TIFF、原始划分和 15 类稀疏标注，提供统一的数据读取、训练、验证、评估与结果导出。模型为可替换的小型编码器—解码器，输出原始 logits。项目不含 MariNeXt、MMCV 或 MMSegmentation。
+使用 MADOS 官方原始 TIFF、原始划分和 15 类稀疏标注，提供统一的数据读取、训练、验证、评估与结果导出。`models/` 与 `Stage_01_OxfordIIITPet` 共用模型接口，默认运行 U-Net + ResNet18（`base01`）。项目不含 MariNeXt、MMCV 或 MMSegmentation。
 
 ## 1. 数据分析依据
 
@@ -140,15 +140,18 @@ python train.py --config config.yaml
 python evaluate.py --config config.yaml --split test
 ```
 
-评估默认加载 `output_dir/checkpoints/best.pth`。也可以指定：
+默认输出路径为 `outputs/{model}`。训练和评估都支持 `--model`，例如测试自己的 `self05` 模型可以运行
 
 ```bash
-python evaluate.py --config config.yaml --split val --checkpoint outputs/checkpoints/best.pth
+python train.py --model self05
+python evaluate.py --model self05 --split test
 ```
+
+评估会加载 `outputs/self05/checkpoints/best.pth`。也可以显式指定权重，例如 `python evaluate.py --split val --checkpoint outputs/self05/checkpoints/best.pth`。此时按权重中保存的模型名和构造参数重建网络。旧版 `example` 权重可按同样方式传入原来的 `outputs/checkpoints/best.pth`。
 
 ### 先进行小样本检查
 
-可以复制 `config.yaml` 为 `config_smoke.yaml`，在副本中设置 `dataset.max_samples: {train: 2, val: 2, test: 2}`、`training.epochs: 2`、`training.batch_size: 2`、`output_dir: outputs_smoke`，然后对副本执行上述训练和评估命令。
+可以复制 `config.yaml` 为 `config_smoke.yaml`，在副本中设置 `dataset.max_samples: {train: 2, val: 2, test: 2}`、`training.epochs: 2`、`training.batch_size: 2`、`output_dir: outputs_smoke/{model}`，然后对副本执行上述训练和评估命令。
 
 这只读取各官方清单的前 2 个样本，不修改清单，不重新分配样本。正式实验把三个 `max_samples` 全部恢复 `null`，并使用新的 `output_dir`。
 
@@ -168,17 +171,19 @@ augmentation:
 
 这是可选的新实验设置，开启后应对所有对比模型使用相同设置。所有波段共享几何变换；图像随机缩放用双线性插值，标签始终用最近邻；不使用 RGB 颜色扰动。裁剪可为矩形，图像不足时用通道均值填充、标签用忽略值填充。默认尽量保留至少一个标注像素；缩小导致标注完全消失时不编造标签。
 
-可变尺寸样本组成 batch 时，仅在右侧和下侧填充：归一化影像填 0、标签填忽略值；评估导出恢复各样本原始尺寸。整批没有标注时记录 `empty_batches` 且不执行优化器更新；整个 epoch 没有任何标注则报错。
+Oxford 模型在组 batch 时将高、宽分别向上补齐到 32 的倍数。240×240 的 patch 从右侧和下侧补至 256×256，原像素位置保持一致。归一化影像用 0 填充，标签用 `ignore_index` 填充，损失和指标只统计有效标注，导出按每张图的原始尺寸裁回。原有 `example` 模型仍按批内最大高宽填充。
+
+最后一个训练 batch 只有一张图时仍会训练该样本。如果某个 BatchNorm 层经全局池化后每通道只剩一个值（如 `base03`），该层这一次使用已有的运行统计量，其余有足够空间像素的层照常计算批统计量。整批没有标注时计入 `empty_batches` 并跳过优化器更新。整个 epoch 缺少有效标注时程序会报错。
 
 默认损失是加权交叉熵，类别权重使用原作者 `1 / log(1.03 + p_class)`，分布常量保存在 `utils/losses.py`。`class_weights: null` 为等权交叉熵，也可指定 15 个正权重。支持可选 focal loss。每轮 loss 按全轮有效像素及其权重累积，不简单平均各 batch 的 loss，避免稀疏程度不同导致统计失真。
 
 支持 Adam、AdamW、SGD，以及关闭调度、MultiStepLR、CosineAnnealingLR、ReduceLROnPlateau；plateau 监测验证 loss，其他调度器每轮结束后更新。按验证集 **mIoU 最大值** 保存 `best.pth`，相同值保留较早的最佳轮次。每轮都完成训练和验证。训练指标来自增强后的训练批次和训练中的模型，验证指标来自该轮训练结束后的固定模型。
 
-随机种子覆盖 Python、NumPy、PyTorch、DataLoader。增强使用独立随机数生成器，避免模型初始化或 dropout 改变增强序列。开启严格确定性时，遇到不支持确定性实现的运算会报错；跨硬件、库版本或 worker 数量不承诺逐位相同。
+随机种子覆盖 Python、NumPy、PyTorch 和 DataLoader，增强使用独立随机数生成器。默认 `training.deterministic: warn` 优先采用确定性算法，遇到缺少确定性反向实现的 CUDA 算子（如部分插值或池化操作）时发出警告并继续训练。需要严格复现条件时设为 `true`，PyTorch 会在遇到此类算子时停止。
 
-每个对比实验使用单独 `output_dir`；重复使用同一目录会覆盖 `metrics.csv`、最佳权重和训练曲线。checkpoint 保存完整配置，可追溯预处理和模型参数。项目当前提供最佳权重保存与加载，不提供断点续训。评估按当前配置构建模型并加载权重。
+默认每个模型使用各自的输出目录。同一模型重复训练会复用其目录，比较同一架构的不同参数时可把 `output_dir` 改为 `outputs/{model}/trial_02`。自定义固定路径仍直接使用该路径。checkpoint 保存本次训练的配置、最佳权重和验证指标，可用于评估。断点续训需另行实现。
 
-本项目不含原作者专用 VSCP、EMA 或测试时增强，也不复现 MariNeXt；默认示例模型、训练设置及其结果不能直接宣称复现论文数值。模型比较时固定数据划分、预处理、增强、损失、指标平均方式和随机种子，并记录模型之间必要的训练策略差异。
+模型比较时固定数据划分、预处理、增强、损失、指标平均方式和随机种子，并记录各模型是否启用预训练。本框架的训练协议与原作者的 MariNeXt、VSCP、EMA 及测试时增强实验有别。
 
 ## 4. 指标定义
 
@@ -223,17 +228,45 @@ RGB 拉伸只用于显示，完全不改变模型输入。`image.tif` 是对齐�
 
 检查的真实 TIFF 有 CRS 信息，但缺少有效的仿射定位变换；因此不能仅凭 CRS 声称导出图像能准确地理定位。程序保留可用的原始信息，并在 TIFF 与 JSON 中记录 `georeferenced`，不捏造坐标。Rasterio 对此发出的 `NotGeoreferencedWarning` 不影响按像素读取。
 
-## 6. 增加网络与文件职责
+## 6. 从 Oxford 复制模型
 
-在 `models/` 新增一个 `torch.nn.Module`，构造参数接受 `in_channels`、`num_classes`，输出 `[B,num_classes,H,W]` 的 logits。在 `models/__init__.py` 导入并加入 `MODEL_REGISTRY`，然后修改 YAML 的 `model.name` 和 `model.kwargs`。
+两个仓库放在同一父目录时，在 `Stage_04_MADOS` 根目录用 PowerShell 执行
 
-模型构造器支持可配置的通道/类别数量；使用此 MADOS 读取器时，配置保持官方 11 波段、15 类。自定义网络如返回字典、低分辨率 logits，应在该网络的封装内取出结果并恢复输入空间尺寸。模型内不要加 Softmax。
+```powershell
+Copy-Item ..\Stage_01_OxfordIIITPet\models\* .\models\ -Recurse -Force
+```
+
+也可以用文件管理器复制整个 `models` 目录的内容，包括 `__init__.py`。MADOS 直接读取复制过来的 `MODEL_REGISTRY`。只要模型已在 Oxford 注册，复制后就能通过 `--model` 或 `config.yaml` 的 `model.name` 选择。`python train.py --help` 会列出当前可选名称。
+
+| 模型名 | 网络 |
+|---|---|
+| `base01`、`base02` | SMP U-Net，编码器分别为 ResNet18、ResNet34 |
+| `base03` | SMP DeepLabV3+，编码器为 ResNet34 |
+| `heart01`、`heart02` | 心形网络，分别用通道拼接和逐元素相加融合分支 |
+| `self01`、`self02` | 自写 U-Net + ResNet18，分别保留和移除解码器跳跃连接 |
+| `self03` | U-Net + ResNet18，对编码器特征施加 CBAM |
+| `self04` | 残差块额外接收原图与可学习的空间权重 |
+| `self05` | 带可学习斜率和偏置的自定义激活函数 |
+| `example` | 原 MADOS 小型编码器—解码器，支持旧实验 |
+
+保留 MADOS 自己的 `config.yaml`。构造器从 `dataset.in_channels: 11` 和 `dataset.out_channels: 15` 取得参数，前向返回 `[B, 15, H, W]` 的原始 logits。旧 MADOS 配置中的 `input_channels` 和 `num_classes` 也能读取。
+
+`self03` 默认使用 ImageNet 编码器权重，首次训练需要可用的权重缓存或网络。要从随机初始化开始，可在 MADOS 配置中写
+
+```yaml
+model:
+  name: self03
+  kwargs: {encoder_weights: null}
+```
+
+`model.kwargs` 只传给配置中指定的模型。用 `--model` 切到另一个模型时使用该模型的默认参数。评估从完整 checkpoint 恢复编码器权重。
 
 | 文件 | 职责 |
 |---|---|
 | `datasets/mados_dataset.py` | 官方划分、TIFF、波段对齐、缓存、NaN/标签处理、batch 填充 |
-| `models/example_model.py` | 简单可替换的分割网络，支持非方形和奇数尺寸 |
-| `models/__init__.py` | 模型注册与构建 |
+| `models/` | Oxford 的网络文件、模型注册表与构造入口，可整体覆盖 |
+| `utils/experiment.py` | MADOS 模型选项、输出目录与单样本前向处理 |
+| `utils/example_model.py` | 原 MADOS 示例网络，支持旧 checkpoint |
 | `utils/metrics.py` | SMP 统计、宏平均和 CSV 字段 |
 | `utils/losses.py` | CE/focal、类别权重、有效像素平均 |
 | `utils/transforms.py` | 多光谱影像与标签同步增强 |
@@ -244,11 +277,17 @@ RGB 拉伸只用于显示，完全不改变模型输入。`image.tif` 是对齐�
 
 ## 7. 验证记录
 
-### 7.1 本次精简验证
+### 7.1 Oxford 模型兼容性
+
+在 Linux CPU 上用真实 11 波段 MADOS 样本验证了 10 个共享模型的 15 类前向、稀疏交叉熵和反向传播，也检查了同批中两张不同尺寸的矩形图像。初次复制的文件与 [Oxford 模型目录（6b1674f）](https://github.com/LIKE9426334946/Stage_01_OxfordIIITPet/tree/6b1674fc4aaae278095a8c2d2b8cc0ea40f9bdc0/models) 逐字节一致。
+
+10 个模型分别从命令行跑通 1 轮训练、最佳权重加载和预测导出，训练集、验证集、测试集各用 2 个真实 patch。导出的预测均为原始的 240×240。`base03` 使用单样本训练批次，`self03` 使用 ImageNet 初始权重，随后在空权重缓存下离线评估。使用旧版 `example` checkpoint 复算的指标和预测像素与原结果一致。在独立副本中只替换 `models/`，也跑通了复制时新加入注册表的测试模型。
+
+### 7.2 精简版本验证
 
 在 Linux CPU 上使用 6 个按官方目录生成的合成 TIFF 样本，完成 2 轮训练、最佳权重加载、测试集评估及 TIFF/PNG 导出。与精简前版本对照，预处理、损失及梯度、逐轮指标、最佳模型参数和导出 TIFF 数值均一致；同时检查了三种优化器与四种调度设置、可选裁剪/缩放、缓存、全未标注批次、启用梯度裁剪及重复使用输出目录。未执行本次版本的完整真实数据集训练或 CUDA 测试。
 
-### 7.2 初版验证记录
+### 7.3 初版验证记录
 
 以下记录针对最初版本；其中 Inf、非法标签和缺失波段等额外报错校验已在本次精简中移除。
 

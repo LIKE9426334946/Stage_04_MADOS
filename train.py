@@ -15,7 +15,7 @@ from tqdm import tqdm
 import yaml
 
 from datasets import MADOSDataset, segmentation_collate
-from models import build_model
+from utils.experiment import add_model_argument, build_experiment_model, experiment_dir, forward_batch
 from utils.losses import build_loss
 from utils.metrics import SegmentationMetrics, csv_metrics
 from utils.seed import seed_everything, seed_worker
@@ -23,11 +23,17 @@ from utils.transforms import JointTransform
 from utils.visualize import plot_training_curves
 
 
-def load_config(path):
+def load_config(path, model_name=None):
     path = Path(path).expanduser().resolve()
     with path.open(encoding="utf-8") as handle:
         config = yaml.safe_load(handle)
     data = config["dataset"]
+    for key, old_key in (("in_channels", "input_channels"), ("out_channels", "num_classes")):
+        if key not in data:
+            data[key] = data.pop(old_key)
+    if model_name is not None and model_name != config["model"]["name"]:
+        # Constructor options in the YAML belong to the model named there.
+        config["model"] = {"name": model_name}
     paths = ((data, "root"), (data, "cache_dir"), (config, "output_dir"), (config["evaluation"], "checkpoint"))
     for mapping, key in paths:
         value = mapping.get(key)
@@ -72,7 +78,10 @@ def make_loader(config, split, device, training=False):
         pin_memory=bool(config["training"]["pin_memory"] and device.type == "cuda"),
         worker_init_fn=seed_worker,
         generator=generator,
-        collate_fn=partial(segmentation_collate, ignore_index=data["ignore_index"]),
+        collate_fn=partial(
+            segmentation_collate, ignore_index=data["ignore_index"],
+            size_multiple=1 if config["model"]["name"] == "example" else 32,
+        ),
     )
     return loader
 
@@ -99,7 +108,7 @@ def run_epoch(
     training = optimizer is not None
     model.train(training)
     tracker = SegmentationMetrics(
-        config["dataset"]["num_classes"], config["dataset"]["ignore_index"], config["metrics"]["absent_class_policy"]
+        config["dataset"]["out_channels"], config["dataset"]["ignore_index"], config["metrics"]["absent_class_policy"]
     )
     numerator_sum = denominator_sum = 0.0
     annotated_pixels = empty_batches = 0
@@ -111,7 +120,7 @@ def run_epoch(
         if training:
             optimizer.zero_grad(set_to_none=True)
         with torch.set_grad_enabled(training):
-            logits = model(images)
+            logits = forward_batch(model, images)
             numerator, denominator = criterion.components(logits, targets)
             loss = numerator / denominator.clamp_min(torch.finfo(logits.dtype).tiny)
             if training and valid_pixels > 0:
@@ -181,7 +190,7 @@ def save_checkpoint(path, payload):
 
 
 def train(config):
-    output = Path(config["output_dir"])
+    output = experiment_dir(config)
     output.mkdir(parents=True, exist_ok=True)
     csv_path = output / "metrics.csv"
     best_path = output / "checkpoints" / "best.pth"
@@ -192,6 +201,7 @@ def train(config):
     seed_everything(settings["seed"], settings["deterministic"])
     device = select_device(settings["device"])
     logger.info("Python %s, PyTorch %s, device=%s", platform.python_version(), torch.__version__, device)
+    logger.info("Model=%s, output=%s", config["model"]["name"], output)
     train_loader = make_loader(config, "train", device, training=True)
     val_loader = make_loader(config, "val", device)
     logger.info(
@@ -206,10 +216,8 @@ def train(config):
         config["dataset"]["ignore_index"],
         config["metrics"]["absent_class_policy"],
     )
-    model = build_model(config["model"], config["dataset"]["input_channels"], config["dataset"]["num_classes"]).to(
-        device
-    )
-    criterion = build_loss(config["loss"], config["dataset"]["num_classes"], config["dataset"]["ignore_index"]).to(
+    model = build_experiment_model(config).to(device)
+    criterion = build_loss(config["loss"], config["dataset"]["out_channels"], config["dataset"]["ignore_index"]).to(
         device
     )
     optimizer = build_optimizer(model, settings)
@@ -271,8 +279,9 @@ def train(config):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=Path(__file__).with_name("config.yaml"))
+    add_model_argument(parser)
     args = parser.parse_args()
-    train(load_config(args.config))
+    train(load_config(args.config, args.model))
 
 
 if __name__ == "__main__":

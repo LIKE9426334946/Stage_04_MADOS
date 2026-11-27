@@ -6,8 +6,8 @@ dataset:
     train: splits/train_X.txt
     val: splits/val_X.txt
     test: splits/test_X.txt
-  input_channels: 11
-  num_classes: 15
+  in_channels: 11
+  out_channels: 15
   band_names: [B1, B2, B3, B4, B5, B6, B7, B8, B8A, B11, B12]
   class_names:
     - Marine Debris
@@ -42,8 +42,8 @@ augmentation:
   crop_attempts: 10
 
 model:
-  name: example
-  kwargs: {base_channels: 16}
+  name: base01  # 也可用 --model 临时切换，python train.py --help 可查看模型名。
+  # kwargs: {encoder_weights: null}  # self03 从随机权重开始训练时使用。
 
 training:
   batch_size: 4
@@ -52,7 +52,7 @@ training:
   num_workers: 0
   pin_memory: true
   seed: 0
-  deterministic: true
+  deterministic: warn  # 优先使用确定性算法，缺少实现时警告并继续。true 严格执行，false 关闭。
   optimizer: adam  # adam、adamw、sgd。
   learning_rate: 0.0002
   weight_decay: 0.0
@@ -78,11 +78,11 @@ metrics:
 
 evaluation:
   split: test
-  checkpoint: null  # null 使用 output_dir/checkpoints/best.pth。
+  checkpoint: null  # null 使用当前模型输出目录下的 checkpoints/best.pth。
   batch_size: 1
   save_predictions: true
   max_saved_predictions: null  # 只限制导出数量，不改变评估样本数量。
   rgb_indices: [3, 2, 1]  # 0 起始索引，对应 B4/B3/B2。
   rgb_percentiles: [2, 98]
 
-output_dir: outputs
+output_dir: outputs/{model}
