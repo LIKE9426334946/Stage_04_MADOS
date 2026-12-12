@@ -1,13 +1,21 @@
-from .example_model import ExampleModel
+from .base01 import BaseModel_01
+from .base02 import BaseModel_02
+from .base03 import BaseModel_03
 
 
-# Add another model here after implementing its nn.Module in models/.
-MODEL_REGISTRY = {"example": ExampleModel}
+MODEL_REGISTRY = {
+    "base01": BaseModel_01,
+    "base02": BaseModel_02,
+    "base03": BaseModel_03,
+
+}
 
 
-def build_model(model_config, in_channels, num_classes):
-    name = model_config["name"]
-    return MODEL_REGISTRY[name](
-        in_channels=in_channels, num_classes=num_classes,
-        **model_config.get("kwargs", {}),
-    )
+def build_model(config):
+    model_name = config["model"]["name"]
+    in_channels = config["dataset"]["in_channels"]
+    out_channels = config["dataset"]["out_channels"]
+    model_class = MODEL_REGISTRY[model_name]
+    kwargs = {"in_channels": in_channels, "out_channels": out_channels}
+
+    return model_class(**kwargs)

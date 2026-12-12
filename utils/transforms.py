@@ -13,7 +13,7 @@ class JointTransform:
         self.rotation_probability = float(config.get("rotation_probability", 0.8))
         self.ensure_labeled_crop = bool(config.get("ensure_labeled_crop", True))
         self.crop_attempts = int(config.get("crop_attempts", 10))
-        self.mean = torch.tensor(mean, dtype=torch.float32)[:, None, None]
+        self.mean = torch.tensor(mean, dtype=torch.float32)[:, None, None]  # 增加两个维度，变为(11,1,1)
         self.ignore_index = ignore_index
         self.seed = int(seed)
         self.generator = None
@@ -56,19 +56,19 @@ class JointTransform:
             padded_image = self.mean.expand(-1, padded_h, padded_w).clone()
             padded_mask = mask.new_full((padded_h, padded_w), self.ignore_index)
             top, left = (padded_h - h) // 2, (padded_w - w) // 2
-            padded_image[:, top:top + h, left:left + w] = image
-            padded_mask[top:top + h, left:left + w] = mask
+            padded_image[:, top : top + h, left : left + w] = image
+            padded_mask[top : top + h, left : left + w] = mask
             image, mask = padded_image, padded_mask
         h, w = mask.shape
         for _ in range(self.crop_attempts):
             top = int(torch.randint(0, h - crop_h + 1, (), generator=generator).item())
             left = int(torch.randint(0, w - crop_w + 1, (), generator=generator).item())
-            candidate = mask[top:top + crop_h, left:left + crop_w]
+            candidate = mask[top : top + crop_h, left : left + crop_w]
             if not self.ensure_labeled_crop or (candidate != self.ignore_index).any():
-                return image[:, top:top + crop_h, left:left + crop_w], candidate
+                return image[:, top : top + crop_h, left : left + crop_w], candidate
         valid = torch.nonzero(mask != self.ignore_index)
         if self.ensure_labeled_crop and len(valid):
             y, x = valid[int(torch.randint(len(valid), (), generator=generator).item())].tolist()
             top = int(torch.randint(max(0, y - crop_h + 1), min(y, h - crop_h) + 1, (), generator=generator).item())
             left = int(torch.randint(max(0, x - crop_w + 1), min(x, w - crop_w) + 1, (), generator=generator).item())
-        return image[:, top:top + crop_h, left:left + crop_w], mask[top:top + crop_h, left:left + crop_w]
+        return image[:, top : top + crop_h, left : left + crop_w], mask[top : top + crop_h, left : left + crop_w]

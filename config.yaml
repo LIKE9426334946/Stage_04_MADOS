@@ -1,7 +1,7 @@
 # root/cache_dir/output_dir/checkpoint 的相对路径以本配置文件目录为基准。
 # splits 下的相对路径以 dataset.root 为基准。
 dataset:
-  root: D:\04_Datasets\MADOS\MADOS  # 必填，例如 'D:/Datasets/MADOS'，这一层应直接含 Scene_* 和 splits。
+  root: D:\04_Datasets\04_MADOS\MADOS  # 必填，例如 'D:/Datasets/MADOS'，这一层应直接含 Scene_* 和 splits。
   splits:
     train: splits/train_X.txt
     val: splits/val_X.txt
