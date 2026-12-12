@@ -8,25 +8,26 @@ from pathlib import Path
 
 import torch
 
-from models import build_model
 from train import create_logger, load_config, make_loader, run_epoch, select_device
+from utils.experiment import add_model_argument, build_experiment_model, experiment_dir
 from utils.losses import build_loss
 from utils.seed import seed_everything
 from utils.visualize import PredictionWriter
 
 
 def evaluate(config, checkpoint_path=None, split=None):
-    output = Path(config["output_dir"])
     split = split or config["evaluation"]["split"]
-    checkpoint_path = Path(checkpoint_path or config["evaluation"]["checkpoint"] or output / "checkpoints" / "best.pth")
+    checkpoint_path = Path(
+        checkpoint_path or config["evaluation"]["checkpoint"] or experiment_dir(config) / "checkpoints" / "best.pth"
+    )
     checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+    config = {**config, "model": checkpoint.get("config", {}).get("model", config["model"])}
+    output = experiment_dir(config)
     seed_everything(config["training"]["seed"], config["training"]["deterministic"])
     device = select_device(config["training"]["device"])
-    model = build_model(
-        config["model"], config["dataset"]["input_channels"], config["dataset"]["num_classes"]
-    ).to(device)
+    model = build_experiment_model(config, from_checkpoint=True).to(device)
     model.load_state_dict(checkpoint["model_state_dict"], strict=True)
-    criterion = build_loss(config["loss"], config["dataset"]["num_classes"], config["dataset"]["ignore_index"]).to(
+    criterion = build_loss(config["loss"], config["dataset"]["out_channels"], config["dataset"]["ignore_index"]).to(
         device
     )
     loader = make_loader(config, split, device)
@@ -35,7 +36,8 @@ def evaluate(config, checkpoint_path=None, split=None):
     result_dir.mkdir(parents=True, exist_ok=False)
     logger = create_logger(output / "logs" / "evaluate.log")
     logger.info(
-        "Evaluating %d/%d %s samples using %s, checkpoint epoch %d",
+        "Evaluating %s on %d/%d %s samples using %s, checkpoint epoch %d",
+        config["model"]["name"],
         len(loader.dataset),
         loader.dataset.official_split_size,
         split,
@@ -54,6 +56,7 @@ def evaluate(config, checkpoint_path=None, split=None):
         row["class_name"] = name
     report = {
         "split": split,
+        "model": config["model"]["name"],
         "samples": len(loader.dataset),
         "official_split_samples": loader.dataset.official_split_size,
         "checkpoint": str(checkpoint_path.resolve()),
@@ -85,10 +88,11 @@ def evaluate(config, checkpoint_path=None, split=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=Path(__file__).with_name("config.yaml"))
+    add_model_argument(parser)
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--split", choices=("train", "val", "test"))
     args = parser.parse_args()
-    evaluate(load_config(args.config), args.checkpoint, args.split)
+    evaluate(load_config(args.config, args.model), args.checkpoint, args.split)
 
 
 if __name__ == "__main__":

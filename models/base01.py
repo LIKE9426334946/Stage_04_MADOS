@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # 自己写的U-Net网络，作为基线
 import torch
 from torch import Tensor, nn
@@ -36,11 +37,17 @@ class UpBlock(nn.Module):
         x = torch.cat([skip, x], dim=1)
         x = self.convs(x)
         return x
+=======
+import torch
+import torch.nn as nn
+import segmentation_models_pytorch as smp
+>>>>>>> 1aae66e8a485ced65a45dbe3c0e75cb525bab50c
 
 
 class BaseModel_01(nn.Module):
     def __init__(self, in_channels, out_channels):
         super().__init__()
+<<<<<<< HEAD
         self.enc1 = DoubleConv(in_channels, 64)
         self.enc2 = DoubleConv(64, 128)
         self.enc3 = DoubleConv(128, 256)
@@ -84,3 +91,27 @@ if __name__ == "__main__":
     #     logits = model(x)
     #     torch.onnx.export(model, (x,), "onnx/base01.onnx", external_data=False)
     #     print(logits.shape)
+=======
+
+        self.unet = smp.Unet(
+            encoder_name="resnet18",
+            encoder_weights=None,
+            in_channels=in_channels,
+            classes=out_channels,
+            activation=None,
+        )
+
+    def forward(self, x):
+        return self.unet(x)
+
+
+if __name__ == "__main__":
+    model = BaseModel_01(3, 1)
+    trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    print(f"可训练参数量: {trainable_params / 1e6:.2f} M")  # 14.33M
+    x = torch.randn(2, 3, 256, 256)
+
+    with torch.no_grad():
+        model(x)
+        torch.onnx.export(model, (x,), "onnx/01.onnx", external_data=False)
+>>>>>>> 1aae66e8a485ced65a45dbe3c0e75cb525bab50c

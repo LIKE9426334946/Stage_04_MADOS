@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 """基于 MSBANet 的语义分割网络。原文 https://doi.org/10.1038/s41598-025-33943-2"""
 
 import math
@@ -202,3 +203,35 @@ class BaseModel_03(nn.Module):
         logits = self.head(d1)
         # 输出与原图同尺寸的原始分数 [B, out_channels, H, W]。
         return F.interpolate(logits, size=image.shape[-2:], mode="bilinear", align_corners=False)
+=======
+import torch
+import torch.nn as nn
+import segmentation_models_pytorch as smp
+
+
+class BaseModel_03(nn.Module):
+    def __init__(self, in_channels, out_channels):
+        super().__init__()
+
+        self.unet = smp.DeepLabV3Plus(
+            encoder_name="resnet34",
+            encoder_weights=None,
+            in_channels=in_channels,
+            classes=out_channels,
+            activation=None,
+        )
+
+    def forward(self, x):
+        return self.unet(x)
+
+
+if __name__ == "__main__":
+    model = BaseModel_03(3, 1)
+    trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    print(f"可训练参数量: {trainable_params / 1e6:.2f} M")  # 14.33M
+    x = torch.randn(2, 3, 256, 256)
+
+    with torch.no_grad():
+        model(x)
+        torch.onnx.export(model, (x,), "onnx/01.onnx", external_data=False)
+>>>>>>> 1aae66e8a485ced65a45dbe3c0e75cb525bab50c

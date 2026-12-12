@@ -7,6 +7,7 @@ MADOS implementation by Ioannis Kakogeorgiou (MIT, 2023). See README.md.
 from dataclasses import dataclass
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import tempfile
@@ -159,12 +160,12 @@ class MADOSDataset(Dataset):
         return {"image": image.contiguous(), "mask": mask.contiguous(), "id": self.samples[index].sample_id}
 
 
-def segmentation_collate(samples, ignore_index=-1):
-    """Pad variable-size samples with normalized zero / ignored labels."""
+def segmentation_collate(samples, ignore_index=-1, size_multiple=1):
+    """Pad images on the right and bottom with normalized zero and ignore padded labels."""
     channels = samples[0]["image"].shape[0]
     sizes = [tuple(sample["mask"].shape) for sample in samples]
-    height = max(size[0] for size in sizes)
-    width = max(size[1] for size in sizes)
+    height = math.ceil(max(h for h, _ in sizes) / size_multiple) * size_multiple
+    width = math.ceil(max(w for _, w in sizes) / size_multiple) * size_multiple
     images = samples[0]["image"].new_zeros((len(samples), channels, height, width))
     masks = samples[0]["mask"].new_full((len(samples), height, width), ignore_index)
     for i, (sample, (h, w)) in enumerate(zip(samples, sizes)):
