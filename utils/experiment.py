@@ -10,10 +10,7 @@ from models import MODEL_REGISTRY, build_model
 from .example_model import ExampleModel
 
 
-def add_model_argument(parser):
-    parser.add_argument("--model", choices=sorted([*MODEL_REGISTRY, "example"]), help="Override model.name")
-
-
+# 把{model}替换为模型
 def experiment_dir(config):
     return Path(str(config["output_dir"]).replace("{model}", config["model"]["name"]))
 

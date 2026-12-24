@@ -15,7 +15,7 @@ from tqdm import tqdm
 import yaml
 
 from datasets import MADOSDataset, segmentation_collate
-from utils.experiment import add_model_argument, build_experiment_model, experiment_dir, forward_batch
+from utils.experiment import build_experiment_model, experiment_dir, forward_batch
 from utils.losses import build_loss
 from utils.metrics import SegmentationMetrics, csv_metrics
 from utils.seed import seed_everything, seed_worker
@@ -28,9 +28,6 @@ def load_config(path, model_name=None):
     with path.open(encoding="utf-8") as handle:
         config = yaml.safe_load(handle)
     data = config["dataset"]
-    for key, old_key in (("in_channels", "input_channels"), ("out_channels", "num_classes")):
-        if key not in data:
-            data[key] = data.pop(old_key)
     if model_name is not None and model_name != config["model"]["name"]:
         # Constructor options in the YAML belong to the model named there.
         config["model"] = {"name": model_name}
@@ -79,13 +76,15 @@ def make_loader(config, split, device, training=False):
         worker_init_fn=seed_worker,
         generator=generator,
         collate_fn=partial(
-            segmentation_collate, ignore_index=data["ignore_index"],
+            segmentation_collate,
+            ignore_index=data["ignore_index"],
             size_multiple=1 if config["model"]["name"] == "example" else 32,
         ),
     )
     return loader
 
 
+# 创建日志
 def create_logger(path):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -196,10 +195,10 @@ def train(config):
     best_path = output / "checkpoints" / "best.pth"
     for name in ("checkpoints", "logs", "curves", "predictions"):
         (output / name).mkdir(exist_ok=True)
-    logger = create_logger(output / "logs" / "train.log")
+    logger = create_logger(output / "logs" / "train.log")  # 负责创建日志
     settings = config["training"]
-    seed_everything(settings["seed"], settings["deterministic"])
-    device = select_device(settings["device"])
+    seed_everything(settings["seed"], settings["deterministic"]) # 负责设置种子和确定性算法
+    device = select_device(settings["device"]) # 选择设备
     logger.info("Python %s, PyTorch %s, device=%s", platform.python_version(), torch.__version__, device)
     logger.info("Model=%s, output=%s", config["model"]["name"], output)
     train_loader = make_loader(config, "train", device, training=True)
@@ -279,7 +278,7 @@ def train(config):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=Path(__file__).with_name("config.yaml"))
-    add_model_argument(parser)
+    parser.add_argument("--model", help="Override model.name")
     args = parser.parse_args()
     train(load_config(args.config, args.model))
 
