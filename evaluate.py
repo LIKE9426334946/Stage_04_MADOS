@@ -9,7 +9,7 @@ from pathlib import Path
 import torch
 
 from train import create_logger, load_config, make_loader, run_epoch, select_device
-from utils.experiment import add_model_argument, build_experiment_model, experiment_dir
+from utils.experiment import build_experiment_model, experiment_dir
 from utils.losses import build_loss
 from utils.seed import seed_everything
 from utils.visualize import PredictionWriter
@@ -88,7 +88,7 @@ def evaluate(config, checkpoint_path=None, split=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=Path(__file__).with_name("config.yaml"))
-    add_model_argument(parser)
+    parser.add_argument("--model", help="Override model.name")
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--split", choices=("train", "val", "test"))
     args = parser.parse_args()
