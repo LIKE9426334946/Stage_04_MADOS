@@ -66,10 +66,10 @@ class ResNet18Encoder(nn.Module):
 
     def forward(self, image: Tensor):
         x = self.stem((image - self.mean) / self.std)
-        c1 = self.layer1(x)    # [B,  64, H/4,  W/4]
-        c2 = self.layer2(c1)   # [B, 128, H/8,  W/8]
-        c3 = self.layer3(c2)   # [B, 256, H/16, W/16]
-        c4 = self.layer4(c3)   # [B, 512, H/32, W/32]
+        c1 = self.layer1(x)  # [B,  64, H/4,  W/4]
+        c2 = self.layer2(c1)  # [B, 128, H/8,  W/8]
+        c3 = self.layer3(c2)  # [B, 256, H/16, W/16]
+        c4 = self.layer4(c3)  # [B, 512, H/32, W/32]
         return c1, c2, c3, c4
 
 
@@ -82,18 +82,23 @@ class MultiScaleMHSA(nn.Module):
         self.head_dim = channels // heads
         reduced = channels // 4
         self.channel_gate = nn.Sequential(
-            nn.AdaptiveAvgPool2d(1), nn.Conv2d(channels, channels, 1),
-            nn.Conv2d(channels, reduced, 1), nn.ReLU6(),
-            nn.Conv2d(reduced, channels, 1), nn.Sigmoid(),
+            nn.AdaptiveAvgPool2d(1),
+            nn.Conv2d(channels, channels, 1),
+            nn.Conv2d(channels, reduced, 1),
+            nn.ReLU6(),
+            nn.Conv2d(reduced, channels, 1),
+            nn.Sigmoid(),
         )
         self.reduce = nn.Conv2d(channels, reduced, 1)
-        self.branches = nn.ModuleList([
-            nn.Sequential(
-                nn.Conv2d(reduced, reduced, 3, dilation=d, padding=d, groups=reduced),
-                nn.Conv2d(reduced, channels, 1),
-            )
-            for d in dilations
-        ])
+        self.branches = nn.ModuleList(
+            [
+                nn.Sequential(
+                    nn.Conv2d(reduced, reduced, 3, dilation=d, padding=d, groups=reduced),
+                    nn.Conv2d(reduced, channels, 1),
+                )
+                for d in dilations
+            ]
+        )
         self.mix = nn.Conv2d(channels, channels, 1)
         self.context_pool = nn.AdaptiveAvgPool2d((8, 8))
         self.q_proj = nn.Conv2d(channels, channels, 1)
@@ -108,10 +113,10 @@ class MultiScaleMHSA(nn.Module):
         reduced = self.reduce(x)
         m1, m2, m3 = (branch(reduced) for branch in self.branches)
         context = self.context_pool(x * self.mix(m1 + m2 + m3))
-        q = self.split_heads(self.q_proj(x))         # [B, heads, h*w, d]
-        k = self.split_heads(self.k_proj(context))   # [B, heads, 64, d]
+        q = self.split_heads(self.q_proj(x))  # [B, heads, h*w, d]
+        k = self.split_heads(self.k_proj(context))  # [B, heads, 64, d]
         v = self.split_heads(self.v_proj(context))
-        scores = (q @ k.transpose(-2, -1)) * self.head_dim ** -0.5
+        scores = (q @ k.transpose(-2, -1)) * self.head_dim**-0.5
         attended = scores.softmax(dim=-1) @ v
         merged = attended.transpose(-2, -1).reshape_as(x)
         return self.out_proj(merged) + x * self.channel_gate(x)
@@ -134,7 +139,7 @@ class DynamicMConvGLU(nn.Module):
         u = self.gate_proj(x)
         f3, f5, f7 = self.dw3(u), self.dw5(u), self.dw7(u)
         weights = self.scale_weights(torch.cat((f3, f5, f7), dim=1)).softmax(dim=1)
-        w3, w5, w7 = weights.split(1, dim=1)                # 各 [B, 1, h, w]
+        w3, w5, w7 = weights.split(1, dim=1)  # 各 [B, 1, h, w]
         gate = F.gelu(w3 * f3 + w5 * f5 + w7 * f7)
         return x + self.out_proj(gate * self.value_proj(x))
 
@@ -180,7 +185,8 @@ class UncertaintyBoundaryHead(nn.Module):
         self.classifier = nn.Conv2d(channels, out_channels, 1)
         edge_channels = max(8, channels // 4)
         self.edge = nn.Sequential(
-            nn.Conv2d(channels, edge_channels, 3, padding=1), nn.ReLU(),
+            nn.Conv2d(channels, edge_channels, 3, padding=1),
+            nn.ReLU(),
             nn.Conv2d(edge_channels, 1, 1),
         )
         self.refine = nn.Conv2d(channels, channels, 3, padding=1)
@@ -198,10 +204,10 @@ class UncertaintyBoundaryHead(nn.Module):
 
     def forward(self, x):
         coarse_logits = self.classifier(x)
-        edge_logits = self.edge(x)                           # [B, 1, h, w]
+        edge_logits = self.edge(x)  # [B, 1, h, w]
         attention = self.uncertainty(coarse_logits) * edge_logits.sigmoid()
         refined = x + attention * self.refine(x)
-        return self.classifier(refined)                      # 粗、细两次分类共享权重
+        return self.classifier(refined)  # 粗、细两次分类共享权重
 
 
 class BaseModel_04(nn.Module):
@@ -228,10 +234,22 @@ class BaseModel_04(nn.Module):
     def forward(self, image: Tensor) -> Tensor:
         features = self.encoder(image)
         p1, p2, p3, p4 = (proj(feat) for proj, feat in zip(self.projections, features))
-        d4 = self.mstb4(p4)                       # H/32
-        d3 = self.mstb3(self.fuse3(d4, p3))       # H/16
-        d2 = self.mstb2(self.fuse2(d3, p2))       # H/8
-        d1 = self.mstb1(self.fuse1(d2, p1))       # H/4
+        d4 = self.mstb4(p4)  # H/32
+        d3 = self.mstb3(self.fuse3(d4, p3))  # H/16
+        d2 = self.mstb2(self.fuse2(d3, p2))  # H/8
+        d1 = self.mstb1(self.fuse1(d2, p1))  # H/4
         logits = self.head(d1)
         # 输出与原图同尺寸的原始分数 [B, out_channels, H, W]。
         return F.interpolate(logits, size=image.shape[-2:], mode="bilinear", align_corners=False)
+
+
+if __name__ == "__main__":
+    # x = torch.randn((2, 11, 200, 200))
+    # model = BaseModel_04(11, 15)
+    # y = model(x)
+    # torch.onnx.export(model, (x,), "04.onnx", external_data=False)
+    x = torch.randn((2, 11, 200, 200))
+    model = MSTB(11, 4, (1, 3, 5))
+    
+    y = model(x)
+    torch.onnx.export(model, (x,), "mstb.onnx", external_data=False)

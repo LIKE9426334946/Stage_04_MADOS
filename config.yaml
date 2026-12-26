@@ -46,7 +46,7 @@ model:
   # kwargs: {encoder_weights: null}  # self03 从随机权重开始训练时使用。
 
 training:
-  batch_size: 4
+  batch_size: 16
   epochs: 80
   device: auto  # auto、cpu、cuda 或 cuda:0。
   num_workers: 0
