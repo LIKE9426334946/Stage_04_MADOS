@@ -140,14 +140,23 @@ python train.py --config config.yaml
 python evaluate.py --config config.yaml --split test
 ```
 
-默认输出路径为 `outputs/{model}`。训练和评估都支持 `--model`，例如测试自己的 `self05` 模型可以运行
+### 对比解码器中的 BatchNorm 和 GroupNorm
+
+| 光谱滑动卷积 | MSTB 使用 BatchNorm | MSTB 使用 GroupNorm |
+|---|---|---|
+| 无 | `base04` | `base06` |
+| 先 7 波段，再 3 波段 | `base05` | `base07` |
+
+`base06` 和 `base07` 只替换四个 MSTB 中的八个归一化层。默认解码器有 128 个通道，分为 8 组。自定义宽度时，组数取 8 和通道数的最大公约数。四个模型的 ResNet-18 编码器都保留 BatchNorm。
 
 ```bash
-python train.py --model self05
-python evaluate.py --model self05 --split test
+python train.py --model base06
+python train.py --model base07
+python evaluate.py --model base06 --split test
+python evaluate.py --model base07 --split test
 ```
 
-评估会加载 `outputs/self05/checkpoints/best.pth`。也可以显式指定权重，例如 `python evaluate.py --split val --checkpoint outputs/self05/checkpoints/best.pth`。此时按权重中保存的模型名和构造参数重建网络。旧版 `example` 权重可按同样方式传入原来的 `outputs/checkpoints/best.pth`。
+默认输出路径为 `outputs/{model}`。请分别训练新模型，评估时使用对应目录下的 `checkpoints/best.pth`。已有的 `base04`、`base05` 权重仍按原模型加载。也可以用 `python evaluate.py --split val --checkpoint outputs/base07/checkpoints/best.pth` 显式指定权重。此时按权重中保存的模型名和构造参数重建网络。旧版 `example` 权重可按同样方式传入原来的 `outputs/checkpoints/best.pth`。
 
 ### 先进行小样本检查
 

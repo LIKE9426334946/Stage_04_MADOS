@@ -3,6 +3,8 @@ from .base02 import BaseModel_02
 from .base03 import BaseModel_03
 from .base04 import BaseModel_04
 from .base05 import BaseModel_05
+from .base06 import BaseModel_06
+from .base07 import BaseModel_07
 
 
 MODEL_REGISTRY = {
@@ -11,6 +13,8 @@ MODEL_REGISTRY = {
     "base03": BaseModel_03,
     "base04": BaseModel_04,
     "base05": BaseModel_05,
+    "base06": BaseModel_06,
+    "base07": BaseModel_07,
 }
 
 
