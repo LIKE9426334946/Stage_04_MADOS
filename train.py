@@ -23,11 +23,31 @@ from utils.transforms import JointTransform
 from utils.visualize import plot_training_curves
 
 
-def load_config(path, model_name=None):
+def dataset_directory(value):
+    root = Path(value).expanduser()
+    if not root.is_dir():
+        raise argparse.ArgumentTypeError(f"Dataset directory not found: {value}")
+    return root.resolve()
+
+
+def build_common_parser(description):
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("--config", type=Path, default=Path(__file__).with_name("config.yaml"))
+    parser.add_argument("--model", help="Override model.name")
+    parser.add_argument(
+        "--dataset-root", type=dataset_directory, metavar="DIR",
+        help="Override dataset.root with the MADOS directory containing Scene_* and splits",
+    )
+    return parser
+
+
+def load_config(path, model_name=None, dataset_root=None):
     path = Path(path).expanduser().resolve()
     with path.open(encoding="utf-8") as handle:
         config = yaml.safe_load(handle)
     data = config["dataset"]
+    if dataset_root is not None:
+        data["root"] = dataset_root
     if model_name is not None and model_name != config["model"]["name"]:
         # Constructor options in the YAML belong to the model named there.
         config["model"] = {"name": model_name}
@@ -276,11 +296,8 @@ def train(config):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, default=Path(__file__).with_name("config.yaml"))
-    parser.add_argument("--model", help="Override model.name")
-    args = parser.parse_args()
-    train(load_config(args.config, args.model))
+    args = build_common_parser(__doc__).parse_args()
+    train(load_config(args.config, args.model, args.dataset_root))
 
 
 if __name__ == "__main__":

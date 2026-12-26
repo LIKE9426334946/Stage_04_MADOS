@@ -124,7 +124,14 @@ python -c "import torch; print(torch.__version__); print(torch.cuda.is_available
 
 `requirements.txt` 不固定 CPU/CUDA 构建，也不强制升级已经满足条件的 PyTorch；`torch` 与 `torchvision` 应为配套版本。如果当前环境尚未安装 GPU 版 PyTorch，先按 [PyTorch 官方安装说明](https://pytorch.org/get-started/locally/) 选择适合该电脑的构建。
 
-解压官方完整数据集后，修改 `config.yaml`：
+解压数据集后，可以用 `--dataset-root` 指定直接包含 `Scene_*` 和 `splits` 的目录。该参数只覆盖本次运行的 `dataset.root`，不会修改配置文件。
+
+```bash
+python train.py --model base07 --dataset-root "D:/04_Datasets/04_MADOS/MADOS"
+python evaluate.py --model base07 --dataset-root "D:/04_Datasets/04_MADOS/MADOS" --split test
+```
+
+省略 `--dataset-root` 时，训练和评估都使用 `config.yaml` 或 `--config` 指定的 YAML 中的 `dataset.root`。
 
 ```yaml
 dataset:
@@ -133,7 +140,7 @@ dataset:
 
 这里只展示需要修改的字段，**不要用这个片段覆盖整个配置文件**。Windows 路径建议使用 `/` 或 YAML 单引号。数据不必移动到代码目录。
 
-路径解析规则：`dataset.root`、`dataset.cache_dir`、`output_dir` 和配置中的 `evaluation.checkpoint` 相对路径，以该 YAML 所在目录为基准；`dataset.splits` 下的相对路径，以数据根目录为基准。命令行 `--checkpoint` 的相对路径按终端工作目录解析。
+命令行 `--dataset-root` 和 `--checkpoint` 的相对路径按终端当前工作目录解析。YAML 中的 `dataset.root`、`dataset.cache_dir`、`output_dir` 和 `evaluation.checkpoint` 相对路径以该 YAML 所在目录为基准。`dataset.splits` 下的相对路径以本次运行使用的数据根目录为基准。
 
 ```bash
 python train.py --config config.yaml

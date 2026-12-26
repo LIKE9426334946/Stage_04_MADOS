@@ -1,6 +1,5 @@
 """Evaluate the best checkpoint and export multispectral segmentation results."""
 
-import argparse
 import csv
 from datetime import datetime
 import json
@@ -8,7 +7,7 @@ from pathlib import Path
 
 import torch
 
-from train import create_logger, load_config, make_loader, run_epoch, select_device
+from train import build_common_parser, create_logger, load_config, make_loader, run_epoch, select_device
 from utils.experiment import build_experiment_model, experiment_dir
 from utils.losses import build_loss
 from utils.seed import seed_everything
@@ -86,13 +85,12 @@ def evaluate(config, checkpoint_path=None, split=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, default=Path(__file__).with_name("config.yaml"))
-    parser.add_argument("--model", help="Override model.name")
+    parser = build_common_parser(__doc__)
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--split", choices=("train", "val", "test"))
     args = parser.parse_args()
-    evaluate(load_config(args.config, args.model), args.checkpoint, args.split)
+    config = load_config(args.config, args.model, args.dataset_root)
+    evaluate(config, args.checkpoint, args.split)
 
 
 if __name__ == "__main__":
